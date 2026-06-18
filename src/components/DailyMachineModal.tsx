@@ -1,15 +1,17 @@
 import { useState } from 'react';
-import { Machine, DailyMachineData, SettingRating } from '../types';
-import { SETTING_COLORS } from '../constants';
+import { Machine, DailyMachineData, SettingRating, MorningState } from '../types';
+import { SETTING_COLORS, MORNING_STATE } from '../constants';
 
 interface Props {
   machine: Machine;
   daily?: DailyMachineData;
   date: string;
-  onSave: (patch: Partial<Pick<DailyMachineData, 'settingRating' | 'confirmedSetting' | 'medalDiff' | 'rotationRate' | 'memo' | 'machineStatus'>>) => void;
+  onSave: (patch: Partial<Pick<DailyMachineData, 'settingRating' | 'confirmedSetting' | 'medalDiff' | 'rotationRate' | 'memo' | 'machineStatus' | 'morningState'>>) => void;
   onDelete: () => void;
   onClose: () => void;
 }
+
+const MORNING_ORDER: MorningState[] = ['reset_fixed', 'reset_est', 'keep_fixed', 'keep_est'];
 
 const RATINGS: SettingRating[] = [1, 2, 3, 4, 5, 6, 7];
 const RATING_INACTIVE = 'bg-gray-100 text-gray-500 border border-gray-300';
@@ -53,6 +55,7 @@ export default function DailyMachineModal({ machine, daily, date, onSave, onDele
   const [rotationRate, setRotationRate] = useState(daily?.rotationRate?.toString() ?? '');
   const [memo, setMemo] = useState(daily?.memo ?? '');
   const [machineStatus, setMachineStatus] = useState<'new' | 'moved' | undefined>(daily?.machineStatus);
+  const [morningState, setMorningState] = useState<MorningState | undefined>(daily?.morningState);
 
   function handleSave() {
     onSave({
@@ -62,6 +65,7 @@ export default function DailyMachineModal({ machine, daily, date, onSave, onDele
       rotationRate: rotationRate !== '' ? Number(rotationRate) : undefined,
       memo: memo.trim() || undefined,
       machineStatus,
+      morningState,
     });
   }
 
@@ -107,6 +111,29 @@ export default function DailyMachineModal({ machine, daily, date, onSave, onDele
                     onClick={() => setMachineStatus(machineStatus === s ? undefined : s)}
                   >
                     {label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 朝の状態（リセ/据置） */}
+          <div>
+            <label className="text-sm font-medium text-gray-600">朝の状態</label>
+            <div className="grid grid-cols-2 gap-2 mt-1.5">
+              {MORNING_ORDER.map(s => {
+                const m = MORNING_STATE[s];
+                const active = morningState === s;
+                return (
+                  <button
+                    key={s}
+                    className={`py-2 rounded-lg text-sm font-bold border transition-colors ${
+                      active ? '' : 'bg-white text-gray-500 border-gray-300 active:bg-gray-50'
+                    }`}
+                    style={active ? { backgroundColor: m.bg, color: m.fg, borderColor: m.bg } : {}}
+                    onClick={() => setMorningState(active ? undefined : s)}
+                  >
+                    {m.label}
                   </button>
                 );
               })}

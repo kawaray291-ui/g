@@ -257,7 +257,11 @@ export default function DailyFloorMapCanvas({ islands, machines, dailyData, onMa
             <div
               key={machine.id}
               data-dfl={`machine-${machine.id}`}
-              style={{ position: 'absolute', left: pos.x, top: pos.y }}
+              style={{
+                position: 'absolute', left: pos.x, top: pos.y,
+                transform: machine.rotation ? `rotate(${machine.rotation}deg)` : undefined,
+                transformOrigin: 'center',
+              }}
             >
               <DailyMachineCell
                 machine={machine}

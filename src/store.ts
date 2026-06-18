@@ -101,16 +101,54 @@ export const islandStore = {
     machines.forEach(m => machineStore.delete(m.id));
   },
 
-  /** 番号レンジで台を一括追加（島は内部コンテナとして透過的に作成） */
-  addRange(hallId: string, machineType: MachineType, startNum: number, endNum: number): Island {
-    const count = Math.max(1, endNum - startNum + 1);
+  /**
+   * 番号レンジで台を一括追加（島は内部コンテナとして透過的に作成）。
+   * excluded に含まれる番号は生成せず、その位置は空けてスペースを保持する。
+   */
+  addRange(
+    hallId: string,
+    machineType: MachineType,
+    startNum: number,
+    endNum: number,
+    excluded: number[] = [],
+  ): Island {
+    const span = Math.max(1, endNum - startNum + 1);
     const existing = machineStore.getAll().filter(m =>
       this.getByHall(hallId).some(i => i.id === m.islandId)
     );
     const defaultY = existing.length > 0
       ? Math.max(...existing.map(m => (m.y ?? 50) + 80)) + 20
       : 50;
-    return this.add(hallId, `${startNum}-${endNum}`, machineType, false, count, startNum, 50, defaultY);
+
+    const excludeSet = new Set(excluded);
+    const x = 50;
+    const y = defaultY;
+    const island: Island = {
+      id: genId(), hallId, name: `${startNum}-${endNum}`,
+      machineType, doubleSided: false, machineCount: span, startNumber: startNum, x, y,
+    };
+    write('islands', [...this.getAll(), island]);
+
+    const CELL_W = 86;
+    const LABEL_H = 32;
+    const machines: Machine[] = [];
+    for (let pos = 0; pos < span; pos++) {
+      const num = startNum + pos;
+      if (excludeSet.has(num)) continue; // 除外番号は位置を空けて生成しない
+      machines.push({
+        id: genId(),
+        islandId: island.id,
+        side: 0,
+        pos,
+        number: String(num),
+        modelName: '',
+        shortMemo: '',
+        x: x + pos * CELL_W,
+        y: y + LABEL_H,
+      });
+    }
+    write('machines', [...machineStore.getAll(), ...machines]);
+    return island;
   },
 };
 
@@ -298,7 +336,7 @@ export const dailyMachineStore = {
     hallId: string,
     machineId: string,
     date: string,
-    patch: Partial<Pick<DailyMachineData, 'settingRating' | 'confirmedSetting' | 'medalDiff' | 'rotationRate' | 'memo' | 'machineStatus'>>
+    patch: Partial<Pick<DailyMachineData, 'settingRating' | 'confirmedSetting' | 'medalDiff' | 'rotationRate' | 'memo' | 'machineStatus' | 'morningState'>>
   ): DailyMachineData {
     const all = this.getAll();
     const existing = all.find(

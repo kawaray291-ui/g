@@ -1,5 +1,5 @@
 import { Machine, DailyMachineData } from '../types';
-import { SETTING_COLORS } from '../constants';
+import { SETTING_COLORS, MORNING_STATE } from '../constants';
 
 interface Props {
   machine: Machine;
@@ -13,17 +13,34 @@ export default function DailyMachineCell({ machine, daily, islandColor, onClick 
   const predictionColor = daily?.settingRating ? SETTING_COLORS[daily.settingRating] : null;
   // 推測設定あり（確定なし）→推測色の帯、それ以外→島カラー帯
   const topBorderColor = predictionColor && !confirmed ? predictionColor.bg : islandColor;
+  const morning = daily?.morningState ? MORNING_STATE[daily.morningState] : null;
 
   return (
     <div
       className="w-20 rounded-lg shadow border border-gray-200 overflow-hidden select-none cursor-pointer active:brightness-95"
       style={{
         borderTop: `6px solid ${topBorderColor}`,
+        borderLeft: morning ? `5px solid ${morning.bg}` : undefined,
         backgroundColor: confirmed?.bg ?? 'white',
       }}
       onClick={onClick}
     >
       <div className="px-1.5 py-1 flex flex-col gap-0.5 relative min-h-[56px]">
+        {/* リセ/据置バッジ */}
+        {morning && (
+          <span
+            className="absolute bottom-1 right-1 text-[10px] font-bold leading-none rounded px-1 py-0.5"
+            style={
+              morning.solid
+                ? { backgroundColor: morning.bg, color: morning.fg }
+                : { color: morning.bg, border: `1px solid ${morning.bg}`, backgroundColor: '#fff' }
+            }
+            title={morning.label}
+          >
+            {morning.short}
+          </span>
+        )}
+
         {/* 新台・移動台インジケータ */}
         {daily?.machineStatus && (
           <span

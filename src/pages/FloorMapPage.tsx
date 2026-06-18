@@ -1,9 +1,10 @@
 import { useState, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Plus, List, Eye, Pencil, History } from 'lucide-react';
-import { hallStore, islandStore, machineStore, noteStore, dailySnapshotStore, registeredFloorMapStore } from '../store';
+import { hallStore, islandStore, machineStore, noteStore, dailySnapshotStore, registeredFloorMapStore, machineModelStore } from '../store';
 import { Island, Machine, MachineNote, MachineType } from '../types';
 import FloorMapCanvas from '../components/FloorMapCanvas';
+import MachineQuickEditModal from '../components/MachineQuickEditModal';
 
 type Tab = 'map' | 'list';
 
@@ -11,9 +12,26 @@ interface AddForm {
   machineType: MachineType;
   startNum: string;
   endNum: string;
+  exclude: string;
 }
 
-const defaultAddForm: AddForm = { machineType: 'slot', startNum: '', endNum: '' };
+const defaultAddForm: AddForm = { machineType: 'slot', startNum: '', endNum: '', exclude: '' };
+
+/** "105,108-110" のような文字列を番号配列にパース */
+function parseExclude(input: string): number[] {
+  const out: number[] = [];
+  for (const part of input.split(/[,、\s]+/)) {
+    if (!part) continue;
+    const range = part.split('-').map(s => parseInt(s, 10));
+    if (range.length === 2 && !isNaN(range[0]) && !isNaN(range[1])) {
+      const [a, b] = range[0] <= range[1] ? range : [range[1], range[0]];
+      for (let n = a; n <= b; n++) out.push(n);
+    } else if (range.length === 1 && !isNaN(range[0])) {
+      out.push(range[0]);
+    }
+  }
+  return out;
+}
 
 export default function FloorMapPage() {
   const { hallId } = useParams<{ hallId: string }>();
@@ -30,6 +48,7 @@ export default function FloorMapPage() {
   const [isEditMode, setIsEditMode] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [addForm, setAddForm] = useState<AddForm>(defaultAddForm);
+  const [quickEditId, setQuickEditId] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [registerOpen, setRegisterOpen] = useState(false);
   const [registerDate, setRegisterDate] = useState(() => {
@@ -55,7 +74,7 @@ export default function FloorMapPage() {
     const start = parseInt(addForm.startNum);
     const end = parseInt(addForm.endNum);
     if (isNaN(start) || isNaN(end) || end < start) return;
-    islandStore.addRange(hallId!, addForm.machineType, start, end);
+    islandStore.addRange(hallId!, addForm.machineType, start, end, parseExclude(addForm.exclude));
     refresh();
     setAddForm(defaultAddForm);
     setAddOpen(false);
@@ -72,9 +91,16 @@ export default function FloorMapPage() {
     setMachines(prev => prev.map(m => m.id === machineId ? { ...m, x, y } : m));
   }, []);
 
+  const handleMachineRotate = useCallback((machineId: string, rotation: number) => {
+    machineStore.update(machineId, { rotation });
+    setMachines(prev => prev.map(m => m.id === machineId ? { ...m, rotation } : m));
+  }, []);
+
   const handleMachineTap = useCallback((machineId: string) => {
     navigate(`/halls/${hallId}/machines/${machineId}`);
   }, [hallId, navigate]);
+
+  const quickEditMachine = quickEditId ? machines.find(m => m.id === quickEditId) : undefined;
 
   if (!hall) {
     return (
@@ -87,7 +113,9 @@ export default function FloorMapPage() {
   const addCount = (() => {
     const s = parseInt(addForm.startNum);
     const e = parseInt(addForm.endNum);
-    return (!isNaN(s) && !isNaN(e) && e >= s) ? e - s + 1 : null;
+    if (isNaN(s) || isNaN(e) || e < s) return null;
+    const excluded = parseExclude(addForm.exclude).filter(n => n >= s && n <= e);
+    return e - s + 1 - new Set(excluded).size;
   })();
 
   return (
@@ -158,6 +186,9 @@ export default function FloorMapPage() {
           notes={notes}
           isEditMode={isEditMode}
           onMachineMove={handleMachineMove}
+          onMachineRotate={handleMachineRotate}
+          onMachineEdit={setQuickEditId}
+          onMachineDelete={handleDeleteMachine}
           onMachineTap={handleMachineTap}
         />
       )}
@@ -212,6 +243,26 @@ export default function FloorMapPage() {
       >
         <Plus size={28} />
       </button>
+
+      {/* 機種変更モーダル */}
+      {quickEditMachine && (
+        <MachineQuickEditModal
+          machine={quickEditMachine}
+          models={machineModelStore.getAll()}
+          onSave={patch => {
+            machineStore.update(quickEditMachine.id, patch);
+            refresh();
+            setQuickEditId(null);
+          }}
+          onDelete={() => {
+            if (!window.confirm('この台を削除しますか？')) return;
+            machineStore.delete(quickEditMachine.id);
+            refresh();
+            setQuickEditId(null);
+          }}
+          onClose={() => setQuickEditId(null)}
+        />
+      )}
 
       {/* 台追加モーダル */}
       {addOpen && (
@@ -268,6 +319,19 @@ export default function FloorMapPage() {
                   onChange={e => setAddForm(f => ({ ...f, endNum: e.target.value }))}
                 />
               </div>
+            </div>
+
+            <div>
+              <label className="text-sm font-medium text-gray-600">除外する番号（任意）</label>
+              <input
+                type="text"
+                inputMode="numeric"
+                className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2 text-base outline-none focus:border-blue-500"
+                placeholder="例：105 や 105,108-110"
+                value={addForm.exclude}
+                onChange={e => setAddForm(f => ({ ...f, exclude: e.target.value }))}
+              />
+              <p className="text-xs text-gray-400 mt-1">抜かす番号はカンマ区切り・範囲は「108-110」。その位置は空けて配置します。</p>
             </div>
 
             {addCount !== null && (

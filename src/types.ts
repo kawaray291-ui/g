@@ -74,7 +74,11 @@ export interface Machine {
   shortMemo?: string;
   x?: number;
   y?: number;
+  rotation?: number;       // マップ上の回転角（度）。未定義/0 = 回転なし
 }
+
+/** 朝の状態（リセ/据置 × 確定/推定）— 日次データ */
+export type MorningState = 'reset_fixed' | 'reset_est' | 'keep_fixed' | 'keep_est';
 
 export interface MachineNote {
   machineId: string;
@@ -130,6 +134,7 @@ export interface DailyMachineData {
   rotationRate?: number;     // 回転率
   memo?: string;
   machineStatus?: 'new' | 'moved';
+  morningState?: MorningState; // 朝の状態（リセ/据置 × 確定/推定）
   updatedAt: string;
 }
 

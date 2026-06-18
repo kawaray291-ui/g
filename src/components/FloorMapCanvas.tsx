@@ -1,5 +1,5 @@
 import { useRef, useState, useCallback, useEffect } from 'react';
-import { ZoomIn, ZoomOut } from 'lucide-react';
+import { ZoomIn, ZoomOut, Maximize, RotateCw, Tag, Trash2, RefreshCw } from 'lucide-react';
 import { Island, Machine, MachineNote } from '../types';
 import MachineCell from './MachineCell';
 
@@ -7,9 +7,12 @@ const CANVAS_W = 3000;
 const CANVAS_H = 2000;
 const CELL_W = 86;
 const CELL_H = 70;
+const CELL_VISUAL_W = 80;
+const CELL_VISUAL_H = 64;
 const LABEL_H = 32;
 const MIN_SCALE = 0.2;
 const MAX_SCALE = 4;
+const ROTATE_SNAP = 15;
 
 interface Props {
   islands: Island[];
@@ -17,7 +20,11 @@ interface Props {
   notes: MachineNote[];
   isEditMode: boolean;
   onMachineMove: (machineId: string, x: number, y: number) => void;
+  onMachineRotate: (machineId: string, rotation: number) => void;
+  onMachineEdit: (machineId: string) => void;
+  onMachineDelete: (machineId: string) => void;
   onMachineTap: (machineId: string) => void;
+  registerFit?: (fn: () => void) => void;
 }
 
 function getMachineDefaultPos(machine: Machine, island: Island): { x: number; y: number } {
@@ -31,20 +38,35 @@ function clampScale(s: number) {
   return Math.max(MIN_SCALE, Math.min(MAX_SCALE, s));
 }
 
+function normalizeAngle(deg: number) {
+  let d = deg % 360;
+  if (d > 180) d -= 360;
+  if (d < -180) d += 360;
+  return d;
+}
+
 export default function FloorMapCanvas({
   islands, machines, notes,
   isEditMode,
-  onMachineMove, onMachineTap,
+  onMachineMove, onMachineRotate, onMachineEdit, onMachineDelete, onMachineTap,
+  registerFit,
 }: Props) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const [pan, setPan] = useState({ x: 20, y: 20 });
   const [scale, setScale] = useState(1);
   const [localMachinePos, setLocalMachinePos] = useState<Record<string, { x: number; y: number }>>({});
+  const [localRotation, setLocalRotation] = useState<Record<string, number>>({});
+  const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const panRef2 = useRef({ x: 20, y: 20 });
   const scaleRef = useRef(1);
   panRef2.current = pan;
   scaleRef.current = scale;
+
+  // 編集モードを抜けたら選択解除
+  useEffect(() => {
+    if (!isEditMode) setSelectedId(null);
+  }, [isEditMode]);
 
   const dragPanRef = useRef<{
     startPtrX: number; startPtrY: number; startPanX: number; startPanY: number;
@@ -54,6 +76,12 @@ export default function FloorMapCanvas({
     machineId: string;
     startPtrX: number; startPtrY: number;
     startX: number; startY: number;
+    moved: boolean;
+  } | null>(null);
+
+  const rotateRef = useRef<{
+    machineId: string;
+    centerX: number; centerY: number;
     moved: boolean;
   } | null>(null);
 
@@ -107,13 +135,53 @@ export default function FloorMapCanvas({
     setScale(newScale);
   }
 
-  const getMachinePos = (machine: Machine): { x: number; y: number } => {
+  const getMachinePos = useCallback((machine: Machine): { x: number; y: number } => {
     if (localMachinePos[machine.id]) return localMachinePos[machine.id];
     if (machine.x !== undefined && machine.y !== undefined) return { x: machine.x, y: machine.y };
     const island = islands.find(i => i.id === machine.islandId);
     if (!island) return { x: 0, y: 0 };
     return getMachineDefaultPos(machine, island);
-  };
+  }, [localMachinePos, islands]);
+
+  // 全台が収まるよう pan/scale を調整
+  const fitToContent = useCallback(() => {
+    const el = viewportRef.current;
+    if (!el || machines.length === 0) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return;
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    machines.forEach(m => {
+      const p = getMachinePos(m);
+      minX = Math.min(minX, p.x);
+      minY = Math.min(minY, p.y);
+      maxX = Math.max(maxX, p.x + CELL_VISUAL_W);
+      maxY = Math.max(maxY, p.y + CELL_VISUAL_H);
+    });
+    const pad = 60;
+    const w = maxX - minX + pad * 2;
+    const h = maxY - minY + pad * 2;
+    const newScale = clampScale(Math.min(rect.width / w, rect.height / h));
+    const centerX = (minX + maxX) / 2;
+    const centerY = (minY + maxY) / 2;
+    const newPan = { x: rect.width / 2 - centerX * newScale, y: rect.height / 2 - centerY * newScale };
+    panRef2.current = newPan;
+    scaleRef.current = newScale;
+    setPan(newPan);
+    setScale(newScale);
+  }, [machines, getMachinePos]);
+
+  // 親へ fit 関数を公開 & 初回オートフィット
+  useEffect(() => {
+    registerFit?.(fitToContent);
+  }, [registerFit, fitToContent]);
+
+  const didAutoFitRef = useRef(false);
+  useEffect(() => {
+    if (didAutoFitRef.current || machines.length === 0) return;
+    didAutoFitRef.current = true;
+    const id = requestAnimationFrame(() => fitToContent());
+    return () => cancelAnimationFrame(id);
+  }, [machines.length, fitToContent]);
 
   const machineColorMap = new Map(
     islands.map(isl => [isl.id, isl.machineType === 'pachinko' ? '#2563eb' : '#7c3aed'])
@@ -126,6 +194,7 @@ export default function FloorMapCanvas({
     if (ptrs.length >= 2) {
       dragPanRef.current = null;
       machineDragRef.current = null;
+      rotateRef.current = null;
       (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
       const [p1, p2] = ptrs;
       const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
@@ -141,6 +210,8 @@ export default function FloorMapCanvas({
     }
 
     if ((e.target as HTMLElement).closest('[data-fl]')) return;
+    // 空きキャンバスのタップ／パン開始 → 選択解除
+    setSelectedId(null);
     dragPanRef.current = {
       startPtrX: e.clientX, startPtrY: e.clientY,
       startPanX: panRef2.current.x, startPanY: panRef2.current.y,
@@ -164,6 +235,19 @@ export default function FloorMapCanvas({
       scaleRef.current = newScale;
       setPan(newPan);
       setScale(newScale);
+      return;
+    }
+
+    if (rotateRef.current) {
+      const rect = viewportRef.current!.getBoundingClientRect();
+      const canvasX = (e.clientX - rect.left - panRef2.current.x) / scaleRef.current;
+      const canvasY = (e.clientY - rect.top - panRef2.current.y) / scaleRef.current;
+      const { centerX, centerY } = rotateRef.current;
+      let deg = Math.atan2(canvasY - centerY, canvasX - centerX) * 180 / Math.PI + 90;
+      deg = normalizeAngle(Math.round(deg / ROTATE_SNAP) * ROTATE_SNAP);
+      rotateRef.current.moved = true;
+      const id = rotateRef.current.machineId;
+      setLocalRotation(prev => ({ ...prev, [id]: deg }));
       return;
     }
 
@@ -192,19 +276,29 @@ export default function FloorMapCanvas({
     }
   }, []);
 
-  const handleViewportPointerUp = useCallback((_e: React.PointerEvent) => {
-    pointerMapRef.current.delete(_e.pointerId);
+  const handleViewportPointerUp = useCallback((e: React.PointerEvent) => {
+    pointerMapRef.current.delete(e.pointerId);
     if (pointerMapRef.current.size < 2) pinchRef.current = null;
     dragPanRef.current = null;
+
+    if (rotateRef.current) {
+      const { machineId, moved } = rotateRef.current;
+      if (moved && localRotation[machineId] !== undefined) {
+        onMachineRotate(machineId, localRotation[machineId]);
+      }
+      rotateRef.current = null;
+    }
 
     if (machineDragRef.current) {
       const { machineId, moved } = machineDragRef.current;
       if (moved && localMachinePos[machineId]) {
         onMachineMove(machineId, localMachinePos[machineId].x, localMachinePos[machineId].y);
+      } else if (!moved) {
+        setSelectedId(machineId);
       }
       machineDragRef.current = null;
     }
-  }, [localMachinePos, onMachineMove]);
+  }, [localMachinePos, localRotation, onMachineMove, onMachineRotate]);
 
   const startMachineDrag = useCallback((e: React.PointerEvent, machine: Machine) => {
     if (!isEditMode) return;
@@ -224,6 +318,17 @@ export default function FloorMapCanvas({
     };
     viewportRef.current?.setPointerCapture(e.pointerId);
   }, [isEditMode, localMachinePos, islands]);
+
+  const startRotate = useCallback((e: React.PointerEvent, machine: Machine, pos: { x: number; y: number }) => {
+    e.stopPropagation();
+    rotateRef.current = {
+      machineId: machine.id,
+      centerX: pos.x + CELL_VISUAL_W / 2,
+      centerY: pos.y + CELL_VISUAL_H / 2,
+      moved: false,
+    };
+    viewportRef.current?.setPointerCapture(e.pointerId);
+  }, []);
 
   const noteMap = new Map(notes.map(n => [n.machineId, n]));
 
@@ -260,27 +365,84 @@ export default function FloorMapCanvas({
           const pos = getMachinePos(machine);
           const color = machineColorMap.get(machine.islandId) ?? '#6b7280';
           const note = noteMap.get(machine.id);
+          const rotation = localRotation[machine.id] ?? machine.rotation ?? 0;
+          const selected = isEditMode && selectedId === machine.id;
           return (
-            <div
-              key={machine.id}
-              data-fl={`machine-${machine.id}`}
-              style={{ position: 'absolute', left: pos.x, top: pos.y }}
-            >
-              <MachineCell
-                machine={machine}
-                note={note}
-                islandColor={color}
-                isEditMode={isEditMode}
-                onPointerDown={e => startMachineDrag(e, machine)}
-                onClick={isEditMode ? () => {} : () => onMachineTap(machine.id)}
-              />
+            <div key={machine.id}>
+              {/* 回転する台ラッパー */}
+              <div
+                data-fl={`machine-${machine.id}`}
+                style={{
+                  position: 'absolute', left: pos.x, top: pos.y,
+                  transform: rotation ? `rotate(${rotation}deg)` : undefined,
+                  transformOrigin: 'center',
+                }}
+              >
+                <MachineCell
+                  machine={machine}
+                  note={note}
+                  islandColor={color}
+                  isEditMode={isEditMode}
+                  selected={selected}
+                  onPointerDown={e => startMachineDrag(e, machine)}
+                  onClick={isEditMode ? () => {} : () => onMachineTap(machine.id)}
+                />
+                {/* 回転ハンドル（選択中のみ・台と一緒に回る） */}
+                {selected && (
+                  <div
+                    data-fl={`rotate-${machine.id}`}
+                    onPointerDown={e => startRotate(e, machine, pos)}
+                    className="absolute left-1/2 -translate-x-1/2 -top-7 w-6 h-6 rounded-full bg-blue-600 text-white shadow flex items-center justify-center cursor-grab active:cursor-grabbing"
+                    title="ドラッグで回転（15°刻み）"
+                  >
+                    <RotateCw size={14} />
+                  </div>
+                )}
+              </div>
+
+              {/* 操作ツールバー（選択中のみ・回転しない） */}
+              {selected && (
+                <div
+                  data-fl={`toolbar-${machine.id}`}
+                  onPointerDown={e => e.stopPropagation()}
+                  className="absolute z-20 flex gap-1 bg-white rounded-lg shadow-lg border border-gray-200 p-1"
+                  style={{ left: pos.x, top: pos.y + CELL_VISUAL_H + 8 }}
+                >
+                  <button
+                    className="flex items-center gap-1 px-2 py-1.5 rounded-md text-xs font-medium text-blue-700 active:bg-blue-50"
+                    onClick={() => onMachineEdit(machine.id)}
+                  >
+                    <Tag size={13} />機種
+                  </button>
+                  <button
+                    className="flex items-center px-2 py-1.5 rounded-md text-xs font-medium text-gray-600 active:bg-gray-100"
+                    onClick={() => { setLocalRotation(prev => ({ ...prev, [machine.id]: 0 })); onMachineRotate(machine.id, 0); }}
+                    title="回転をリセット"
+                  >
+                    <RefreshCw size={13} />
+                  </button>
+                  <button
+                    className="flex items-center px-2 py-1.5 rounded-md text-xs font-medium text-red-500 active:bg-red-50"
+                    onClick={() => { setSelectedId(null); onMachineDelete(machine.id); }}
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              )}
             </div>
           );
         })}
       </div>
 
-      {/* ズームコントロール */}
+      {/* ズーム・フィットコントロール */}
       <div className="absolute bottom-4 left-4 flex flex-col items-center gap-1 z-10">
+        <button
+          className="w-9 h-9 rounded-full bg-white/90 shadow flex items-center justify-center active:bg-gray-100 text-gray-700"
+          onClick={fitToContent}
+          aria-label="全体表示"
+        >
+          <Maximize size={17} />
+        </button>
         <button
           className="w-9 h-9 rounded-full bg-white/90 shadow flex items-center justify-center active:bg-gray-100 text-gray-700"
           onClick={() => applyZoom(1.3)}
@@ -299,6 +461,13 @@ export default function FloorMapCanvas({
           <ZoomOut size={18} />
         </button>
       </div>
+
+      {/* 編集モードの操作ヒント */}
+      {isEditMode && machines.length > 0 && (
+        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-10 bg-black/60 text-white text-[11px] px-3 py-1.5 rounded-full pointer-events-none">
+          台をタップで選択・ドラッグで移動／ハンドルで回転
+        </div>
+      )}
 
       {machines.length === 0 && (
         <div className="absolute inset-0 flex items-center justify-center pointer-events-none">

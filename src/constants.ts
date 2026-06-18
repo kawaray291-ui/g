@@ -9,6 +9,17 @@ export const SETTING_COLORS: Record<number, { bg: string; fg: string; label: str
   7: { bg: '#ec4899', fg: '#ffffff', label: '特殊' },
 };
 
+/** 朝の状態（リセ/据置 × 確定/推定）の色・ラベル定義 */
+export const MORNING_STATE: Record<
+  'reset_fixed' | 'reset_est' | 'keep_fixed' | 'keep_est',
+  { label: string; short: string; bg: string; fg: string; solid: boolean }
+> = {
+  reset_fixed: { label: 'リセ確定', short: 'リ',  bg: '#dc2626', fg: '#ffffff', solid: true },
+  reset_est:   { label: 'リセ推定', short: 'リ?', bg: '#fca5a5', fg: '#7f1d1d', solid: false },
+  keep_fixed:  { label: '据置確定', short: '据',  bg: '#2563eb', fg: '#ffffff', solid: true },
+  keep_est:    { label: '据置推定', short: '据?', bg: '#93c5fd', fg: '#1e3a8a', solid: false },
+};
+
 export const CHAIN_PRESET_COLORS = [
   '#ef4444', '#f97316', '#f59e0b', '#eab308',
   '#84cc16', '#22c55e', '#14b8a6', '#06b6d4',

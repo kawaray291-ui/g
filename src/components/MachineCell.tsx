@@ -5,6 +5,7 @@ interface Props {
   note?: MachineNote;
   islandColor: string;
   isEditMode: boolean;
+  selected?: boolean;
   onPointerDown: (e: React.PointerEvent) => void;
   onClick: () => void;
 }
@@ -18,7 +19,7 @@ const RATING_DOT: Record<number, string> = {
 };
 
 export default function MachineCell({
-  machine, note, islandColor, isEditMode, onPointerDown, onClick,
+  machine, note, islandColor, isEditMode, selected, onPointerDown, onClick,
 }: Props) {
   const dotColor = note?.settingRating ? RATING_DOT[note.settingRating] : '';
 
@@ -29,6 +30,7 @@ export default function MachineCell({
         isEditMode
           ? 'cursor-grab active:cursor-grabbing active:shadow-lg active:ring-2 active:ring-blue-400'
           : 'cursor-pointer active:brightness-95',
+        selected ? 'ring-2 ring-blue-500 shadow-lg' : '',
       ].join(' ')}
       style={{ borderTop: `3px solid ${islandColor}` }}
       onPointerDown={onPointerDown}
